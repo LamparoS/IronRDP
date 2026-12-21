@@ -154,6 +154,28 @@ pub fn encode_fastpath_input(events: &[FastPathInputEvent]) -> SessionResult<Vec
 }
 
 impl ActiveStage {
+    /// Decodes compressed ShareData received during reactivation.
+    ///
+    /// INVARIANT: This uses the same bulk history as graphics and virtual channels.
+    /// Call exactly once per PDU before passing the uncompressed message to the connector.
+    /// See [`Self::reactivate`] for the deactivation-reactivation sequence.
+    pub fn decode_reactivation_share_data(
+        &mut self,
+        mut ctx: ironrdp_pdu::rdp::headers::ShareDataCtx,
+    ) -> SessionResult<ironrdp_pdu::rdp::headers::ShareDataCtx> {
+        if let ShareDataPdu::Compressed { pdu_type, data } = ctx.pdu {
+            let data = x224::Processor::decompress_share_data(
+                data,
+                ctx.compression_flags,
+                ctx.compression_type,
+                &mut self.bulk_decompressor,
+            )?;
+            ctx.pdu = ShareDataPdu::decode_with_type(&data, pdu_type).map_err(SessionError::decode)?;
+            ctx.compression_flags = ironrdp_pdu::rdp::headers::CompressionFlags::empty();
+        }
+        Ok(ctx)
+    }
+
     pub fn update_mouse_pos(&mut self, x: u16, y: u16) {
         self.fast_path_processor.update_mouse_pos(x, y);
     }
